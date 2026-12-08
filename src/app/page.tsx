@@ -35,7 +35,7 @@ export default function Home() {
   const [testNop, setTestNop] = useState("120301005600400580");
   const [testNtpd, setTestNtpd] = useState("129641113012020090071");
   const [activeView, setActiveView] = useState<"catalog" | "sandbox" | "docs" | "codes">("catalog");
-  const [activeTab, setActiveTab] = useState<"nop" | "sppt" | "znt" | "bpn" | "bphtb" | "token">("nop");
+  const [activeTab, setActiveTab] = useState<"nop" | "sppt" | "znt" | "bpn" | "bphtb" | "simpatda" | "token">("nop");
   const [authMode, setAuthMode] = useState<"apikey" | "bearer" | "none">("apikey");
   const [apiKey, setApiKey] = useState("bpn-sismiop-pbb-secret-2026");
   const [bearerToken, setBearerToken] = useState("");
@@ -50,6 +50,15 @@ export default function Home() {
   const [nib, setNib] = useState("10.01.05.02.01234");
   const [nomorHak, setNomorHak] = useState("M.02154");
   const [luasTanahBpn, setLuasTanahBpn] = useState("157");
+
+  // Payload SIMPATDA STS
+  const [nostsKab, setNostsKab] = useState("129641111062025110939");
+  const [simpatdaNominal, setSimpatdaNominal] = useState("150000");
+  const [simpatdaTimestamp, setSimpatdaTimestamp] = useState("2026-12-08 10:00:00");
+  const [simpatdaTglBayar, setSimpatdaTglBayar] = useState("2026-12-08");
+  const [simpatdaTahun, setSimpatdaTahun] = useState("2026");
+  const [simpatdaApiKey, setSimpatdaApiKey] = useState("tapsel123");
+  const [simpatdaAuth, setSimpatdaAuth] = useState("Basic YXBpLXBhZGw6JGltNGx1bmd1TlBAREw=");
 
   const copyToClipboard = (text: string, id: string) => {
     navigator.clipboard.writeText(text);
@@ -136,6 +145,21 @@ export default function Home() {
             ntpd: activeNtpd,
           }),
         };
+      } else if (type === "simpatda") {
+        url = `/api/v1/simpatda/getOPSENMBLB`;
+        headers["x-api-key"] = simpatdaApiKey;
+        headers["Authorization"] = simpatdaAuth;
+        delete headers["X-API-Key"];
+        options = {
+          method: "POST",
+          body: JSON.stringify({
+            nosts_kab: nostsKab,
+            nominal: Number(simpatdaNominal) || 0,
+            timestamp: simpatdaTimestamp,
+            tgl_bayar: simpatdaTglBayar,
+            tahun: Number(simpatdaTahun) || new Date().getFullYear(),
+          }),
+        };
       }
 
       options.headers = headers;
@@ -177,10 +201,74 @@ export default function Home() {
       method = "POST";
       bodyJson = JSON.stringify({ nop: testNop, ntpd: testNtpd }, null, 2);
     }
+    if (activeTab === "simpatda") {
+      endpointPath = `/api/v1/simpatda/getOPSENMBLB`;
+      method = "POST";
+      bodyJson = JSON.stringify(
+        {
+          nosts_kab: nostsKab,
+          nominal: Number(simpatdaNominal) || 0,
+          timestamp: simpatdaTimestamp,
+          tgl_bayar: simpatdaTglBayar,
+          tahun: Number(simpatdaTahun) || 2026,
+        },
+        null,
+        2
+      );
+    }
     if (activeTab === "token") {
       endpointPath = `/api/v1/auth/token`;
       method = "POST";
       bodyJson = JSON.stringify({ client_id: clientId, client_secret: clientSecret, grant_type: "client_credentials" }, null, 2);
+    }
+
+    if (activeTab === "simpatda") {
+      if (lang === "curl") {
+        return `curl -X POST "${endpointPath}" \\\n  -H "Content-Type: application/json" \\\n  -H "x-api-key: <X-API-KEY>" \\\n  -H "Authorization: Basic <TOKEN>" \\\n  -d '${bodyJson.replace(/\n/g, "")}'`;
+      } else if (lang === "fetch") {
+        return `const response = await fetch("${endpointPath}", {
+  method: "POST",
+  headers: {
+    "Content-Type": "application/json",
+    "x-api-key": "<X-API-KEY>",
+    "Authorization": "Basic <TOKEN>"
+  },
+  body: JSON.stringify(${bodyJson.split("\n").map((l, i) => i === 0 ? l : "  " + l).join("\n")})
+});
+const data = await response.json();
+console.log(data);`;
+      } else if (lang === "python") {
+        return `import requests
+
+url = "${endpointPath}"
+headers = {
+    "Content-Type": "application/json",
+    "x-api-key": "<X-API-KEY>",
+    "Authorization": "Basic <TOKEN>"
+}
+payload = ${bodyJson}
+response = requests.post(url, json=payload, headers=headers)
+
+print(response.status_code)
+print(response.json())`;
+      } else if (lang === "php") {
+        return `<?php
+$ch = curl_init();
+curl_setopt($ch, CURLOPT_URL, "${endpointPath}");
+curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+curl_setopt($ch, CURLOPT_HTTPHEADER, [
+    "Content-Type: application/json",
+    "x-api-key: <X-API-KEY>",
+    "Authorization: Basic <TOKEN>"
+]);
+curl_setopt($ch, CURLOPT_POST, true);
+curl_setopt($ch, CURLOPT_POSTFIELDS, '${bodyJson.replace(/\n/g, "")}');
+
+$response = curl_exec($ch);
+curl_close($ch);
+$data = json_decode($response, true);
+print_r($data);`;
+      }
     }
 
     if (lang === "curl") {
@@ -559,6 +647,49 @@ print_r($data);`;
                   </button>
                 </div>
               </div>
+
+              {/* Endpoint 6: SIMPATDA STS */}
+              <div className="p-5 rounded-2xl bg-slate-900/90 border border-purple-500/30 hover:border-purple-500/60 transition-all space-y-3 group shadow-lg shadow-purple-950/10">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2.5">
+                    <span className="px-2.5 py-1 text-xs font-black font-mono rounded-lg bg-purple-500/20 text-purple-300 border border-purple-500/40">
+                      POST
+                    </span>
+                    <span className="font-mono font-semibold text-slate-100 text-sm">
+                      /api/v1/simpatda/getOPSENMBLB
+                    </span>
+                    <span title="Terproteksi x-api-key & Basic Auth">
+                      <Lock className="w-3.5 h-3.5 text-amber-400" />
+                    </span>
+                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-purple-500/15 text-purple-300 font-medium border border-purple-500/30">
+                      MySQL
+                    </span>
+                  </div>
+                  <button
+                    onClick={() => copyToClipboard("/api/v1/simpatda/getOPSENMBLB", "simpatda")}
+                    className="p-1.5 text-slate-400 hover:text-slate-200 hover:bg-slate-800 rounded-lg transition-colors"
+                    title="Copy Endpoint"
+                  >
+                    {copiedEndpoint === "simpatda" ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
+                  </button>
+                </div>
+                <p className="text-xs text-slate-300 leading-relaxed">
+                  Layanan pembuatan &amp; verifikasi status STS Pajak Mineral Bukan Logam.
+                </p>
+                <div className="pt-2 flex items-center justify-between border-t border-slate-800/80 text-xs">
+                  <span className="text-slate-400 font-mono text-[11px]">Tabel: tr_tetap, skp_mineral</span>
+                  <button
+                    onClick={() => {
+                      setActiveTab("simpatda");
+                      setActiveView("sandbox");
+                      handleTestApi("simpatda");
+                    }}
+                    className="text-purple-400 hover:text-purple-300 font-bold inline-flex items-center gap-1 group-hover:translate-x-0.5 transition-transform"
+                  >
+                    Uji di Sandbox <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
             </div>
 
             {/* Right Column: Quick Authentication Card & Overview */}
@@ -664,7 +795,7 @@ print_r($data);`;
                   {/* Service Selector Tabs */}
                   <div className="space-y-2">
                     <label className="text-xs font-semibold text-slate-300">Pilih Layanan API:</label>
-                    <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5 bg-slate-950 p-1.5 rounded-2xl border border-slate-800 text-xs font-medium">
+                    <div className="grid grid-cols-3 sm:grid-cols-7 gap-1.5 bg-slate-950 p-1.5 rounded-2xl border border-slate-800 text-xs font-medium">
                       <button
                         onClick={() => {
                           setActiveTab("nop");
@@ -716,6 +847,13 @@ print_r($data);`;
                         BPHTB
                       </button>
                       <button
+                        onClick={() => setActiveTab("simpatda")}
+                        className={`py-2 rounded-xl transition-all ${activeTab === "simpatda" ? "bg-purple-500 text-white font-bold shadow" : "text-slate-400 hover:text-slate-200"
+                          }`}
+                      >
+                        MBLB
+                      </button>
+                      <button
                         onClick={() => setActiveTab("token")}
                         className={`py-2 rounded-xl transition-all ${activeTab === "token" ? "bg-indigo-500 text-white font-bold shadow" : "text-slate-400 hover:text-slate-200"
                           }`}
@@ -726,7 +864,7 @@ print_r($data);`;
                   </div>
 
                   {/* Authentication Mode Box */}
-                  {activeTab !== "token" && (
+                  {activeTab !== "token" && activeTab !== "simpatda" && (
                     <div className="p-4 rounded-2xl bg-slate-950 border border-slate-800/80 space-y-3">
                       <div className="flex items-center justify-between text-xs">
                         <span className="font-semibold text-slate-300 flex items-center gap-1.5">
@@ -895,6 +1033,59 @@ print_r($data);`;
                         />
                       </div>
                     </div>
+                  ) : activeTab === "simpatda" ? (
+                    <div className="space-y-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="text-xs text-slate-300 font-medium">nosts_kab</label>
+                          <input
+                            type="text"
+                            value={nostsKab}
+                            onChange={(e) => setNostsKab(e.target.value)}
+                            placeholder="Contoh: 129641111062025110939"
+                            className="w-full px-3.5 py-2 mt-1 rounded-xl bg-slate-950 border border-slate-800 text-xs font-mono text-purple-300 focus:outline-none focus:border-purple-500"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-xs text-slate-300 font-medium">nominal</label>
+                          <input
+                            type="number"
+                            value={simpatdaNominal}
+                            onChange={(e) => setSimpatdaNominal(e.target.value)}
+                            className="w-full px-3.5 py-2 mt-1 rounded-xl bg-slate-950 border border-slate-800 text-xs font-mono text-slate-200 focus:outline-none focus:border-purple-500"
+                          />
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div>
+                          <label className="text-xs text-slate-300 font-medium">timestamp</label>
+                          <input
+                            type="text"
+                            value={simpatdaTimestamp}
+                            onChange={(e) => setSimpatdaTimestamp(e.target.value)}
+                            className="w-full px-3 py-2 mt-1 rounded-xl bg-slate-950 border border-slate-800 text-xs font-mono text-slate-200 focus:outline-none focus:border-purple-500"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-xs text-slate-300 font-medium">tgl_bayar</label>
+                          <input
+                            type="text"
+                            value={simpatdaTglBayar}
+                            onChange={(e) => setSimpatdaTglBayar(e.target.value)}
+                            className="w-full px-3 py-2 mt-1 rounded-xl bg-slate-950 border border-slate-800 text-xs font-mono text-slate-200 focus:outline-none focus:border-purple-500"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-xs text-slate-300 font-medium">tahun</label>
+                          <input
+                            type="number"
+                            value={simpatdaTahun}
+                            onChange={(e) => setSimpatdaTahun(e.target.value)}
+                            className="w-full px-3 py-2 mt-1 rounded-xl bg-slate-950 border border-slate-800 text-xs font-mono text-slate-200 focus:outline-none focus:border-purple-500"
+                          />
+                        </div>
+                      </div>
+                    </div>
                   ) : (
                     <div className="space-y-1.5">
                       <label className="text-xs text-slate-300 font-medium">Nomor Objek Pajak (18 Digit NOP)</label>
@@ -974,14 +1165,14 @@ print_r($data);`;
                     </div>
                     {apiResponse && (
                       <span
-                        className={`text-xs px-2.5 py-0.5 rounded-full font-bold font-mono ${apiResponse.status === "SUCCESS" || apiResponse.respon_code === "OK" || apiResponse.result || apiResponse.access_token || apiResponse.statusCode === 200
+                        className={`text-xs px-2.5 py-0.5 rounded-full font-bold font-mono ${apiResponse.status === "SUCCESS" || apiResponse.respon_code === "OK" || apiResponse.result || apiResponse.access_token || apiResponse.statusCode === 200 || apiResponse.success === "true"
                           ? "bg-emerald-500/15 text-emerald-400 border border-emerald-500/30"
                           : apiResponse.status === "UNAUTHORIZED"
                             ? "bg-amber-500/15 text-amber-400 border border-amber-500/30"
                             : "bg-rose-500/15 text-rose-400 border border-rose-500/30"
                           }`}
                       >
-                        Status: {apiResponse.statusCode || apiResponse.respon_code || apiResponse.status || (apiResponse.result || apiResponse.access_token ? "200 OK" : "ERROR")}
+                        Status: {apiResponse.statusCode || apiResponse.respon_code || apiResponse.status || (apiResponse.result || apiResponse.access_token || apiResponse.success === "true" ? "200 OK" : "ERROR")}
                       </span>
                     )}
                   </div>
@@ -1056,6 +1247,19 @@ print_r($data);`;
                         </div>
                       ) : (
                         <div className="grid grid-cols-2 gap-3 text-xs">
+                          {apiResponse.data?.no_sts ? (
+                            <>
+                              <div>
+                                <span className="text-slate-500 block">Nomor STS (SIMPATDA):</span>
+                                <span className="font-mono font-bold text-purple-300">{apiResponse.data.no_sts}</span>
+                              </div>
+                              <div>
+                                <span className="text-slate-500 block">Pesan Status:</span>
+                                <span className="font-semibold text-emerald-400">{apiResponse.message}</span>
+                              </div>
+                            </>
+                          ) : null}
+
                           {apiResponse.data?.nama_wp || apiResponse.data?.nm_wp ? (
                             <div>
                               <span className="text-slate-500 block">Nama Wajib Pajak:</span>
