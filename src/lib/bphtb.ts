@@ -247,6 +247,16 @@ export interface BphtbResponse {
   respon_code?: string;
 }
 
+export interface BphtbStatusNibResponse {
+  result?: {
+    STATUS: "T" | "B" | "Y";
+    KETERANGAN: string;
+  };
+  respon_code?: string;
+  STATUS?: string;
+  KETERANGAN?: string;
+}
+
 /**
  * Format tanggal ke format standar d/m/Y (DD/MM/YYYY)
  */
@@ -387,6 +397,94 @@ export async function queryBphtb(nop: string, ntpd: string): Promise<BphtbRespon
 
     return {
       respon_code: customMessage,
+    };
+  } finally {
+    if (client) {
+      client.release();
+    }
+  }
+}
+
+/**
+ * Query status pembayaran & validasi BPHTB berdasarkan NIB
+ */
+export async function queryBphtbStatusByNib(nib: string): Promise<BphtbStatusNibResponse> {
+  const cleanNib = (nib || "").trim();
+
+  if (!cleanNib) {
+    return {
+      respon_code: "error",
+      STATUS: "-",
+      KETERANGAN: "NIB Tidak Ditemukan",
+    };
+  }
+
+  let client: PoolClient | null = null;
+
+  try {
+    const pgPool = await getBphtbPool();
+    client = await pgPool.connect();
+
+    const normalizedNib = cleanNib.replace(/[.\-\s]/g, "");
+    const query = `
+      SELECT status_bayar, status_berkas, verif3
+      FROM tbl_bphtb
+      WHERE TRIM(COALESCE(nib, '')) <> ''
+        AND (
+          TRIM(nib) = $1
+          OR REPLACE(REPLACE(REPLACE(TRIM(nib), '.', ''), '-', ''), ' ', '') = $2
+        )
+      ORDER BY id_berkas DESC
+      LIMIT 1
+    `;
+
+    const res = await client.query(query, [cleanNib, normalizedNib]);
+
+    if (res.rows.length === 0) {
+      return {
+        respon_code: "error",
+        STATUS: "-",
+        KETERANGAN: "NIB Tidak Ditemukan",
+      };
+    }
+
+    const row = res.rows[0];
+    const statusBayar = Number(row.status_bayar ?? 0);
+    const statusBerkas = Number(row.status_berkas ?? 0);
+    const verif3 = Number(row.verif3 ?? 0);
+
+    if (statusBayar !== 1) {
+      return {
+        result: {
+          STATUS: "T",
+          KETERANGAN: "Tidak Ditemukan Pembayaran",
+        },
+      };
+    }
+
+    if (statusBerkas === 5 && verif3 === 1) {
+      return {
+        result: {
+          STATUS: "Y",
+          KETERANGAN: "Sudah Validasi Pembayaran",
+        },
+      };
+    }
+
+    return {
+      result: {
+        STATUS: "B",
+        KETERANGAN: "Menunggu Validasi Pembayaran",
+      },
+    };
+  } catch (error: any) {
+    console.error("Error executing queryBphtbStatusByNib:", error);
+    cleanupTunnel();
+
+    return {
+      respon_code: "error",
+      STATUS: "-",
+      KETERANGAN: error.message || "Terjadi kesalahan saat menghubungi basis data PostgreSQL BPHTB",
     };
   } finally {
     if (client) {

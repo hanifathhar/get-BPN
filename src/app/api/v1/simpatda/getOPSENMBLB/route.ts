@@ -65,3 +65,32 @@ export async function POST(request: Request) {
     );
   }
 }
+
+export async function GET(request: Request) {
+  try {
+    const apiKey = request.headers.get("x-api-key") || "";
+    const authHeader = request.headers.get("authorization") || "";
+
+    if (apiKey !== SIMPATDA_API_KEY || authHeader !== SIMPATDA_BASIC_TOKEN) {
+      return NextResponse.json(
+        {
+          message: "Akses API di Tolak",
+        },
+        { status: 401 }
+      );
+    }
+
+    const { searchParams } = new URL(request.url);
+    const nostsKab = searchParams.get("nosts_kab") ?? "";
+
+    const response = await querySimpatdaSts(String(nostsKab));
+    return NextResponse.json(response, { status: 200 });
+  } catch (error: any) {
+    return NextResponse.json(
+      {
+        message: error.message || "Gagal memproses permintaan STS SIMPATDA",
+      },
+      { status: 500 }
+    );
+  }
+}

@@ -43,6 +43,25 @@ function runRemoteCommand(cmd) {
   });
 }
 
+function execPromise(sshTarget, cmd) {
+  return new Promise((resolve, reject) => {
+    sshTarget.exec(cmd, (err, stream) => {
+      if (err) return reject(err);
+      let stdout = '';
+      let stderr = '';
+      stream.on('data', (d) => {
+        stdout += d;
+        process.stdout.write(d);
+      });
+      stream.stderr.on('data', (d) => {
+        stderr += d;
+        process.stderr.write(d);
+      });
+      stream.on('close', (code) => resolve({ code, stdout, stderr }));
+    });
+  });
+}
+
 function syncAndDeploy() {
   const files = [
     'src/lib/bphtb.ts',
@@ -57,53 +76,42 @@ function syncAndDeploy() {
 
   return new Promise((resolve, reject) => {
     const sshTarget = new Client();
-    sshTarget.on('ready', () => {
-      sshTarget.exec('cd /home/hnf/get-BPN && mkdir -p src/app/api/v1/simpatda/getOPSENMBLB && rm -rf src/app/api/v1/simpatda/sts', (err, prepStream) => {
-        if (err) {
-          sshTarget.end();
-          return reject(err);
-        }
-        prepStream.on('close', () => {
-          sshTarget.sftp((sftpErr, sftp) => {
-            if (sftpErr) {
-              sshTarget.end();
-              return reject(sftpErr);
-            }
-            const uploads = files.map(
-              (f) =>
-                new Promise((res, rej) => {
-                  sftp.fastPut(f, `/home/hnf/get-BPN/${f}`, (putErr) => {
-                    if (putErr) return rej(putErr);
-                    console.log(`Uploaded: ${f}`);
-                    res();
-                  });
-                })
-            );
-            Promise.all(uploads)
-              .then(() => {
-                const buildCmd =
-                  'cd /home/hnf/get-BPN && npm install mysql2 --legacy-peer-deps && rm -rf .next && npm run build && pm2 restart get-bpn-api --update-env';
-                sshTarget.exec(buildCmd, (execErr, execStream) => {
-                  if (execErr) {
-                    sshTarget.end();
-                    return reject(execErr);
-                  }
-                  execStream.on('close', (code) => {
-                    sshTarget.end();
-                    sshTarget.destroy();
-                    resolve({ code });
-                  });
-                  execStream.on('data', (d) => process.stdout.write(d));
-                  execStream.stderr.on('data', (d) => process.stderr.write(d));
-                });
-              })
-              .catch((uErr) => {
-                sshTarget.end();
-                reject(uErr);
-              });
-          });
+    sshTarget.on('ready', async () => {
+      try {
+        console.log('SSH connected. Preparing directories...');
+        await execPromise(
+          sshTarget,
+          'cd /home/hnf/get-BPN && mkdir -p src/app/api/v1/simpatda/getOPSENMBLB && rm -rf src/app/api/v1/simpatda/sts'
+        );
+
+        const sftp = await new Promise((res, rej) => {
+          sshTarget.sftp((err, s) => (err ? rej(err) : res(s)));
         });
-      });
+
+        for (const f of files) {
+          await new Promise((res, rej) => {
+            sftp.fastPut(f, `/home/hnf/get-BPN/${f}`, (err) => {
+              if (err) return rej(err);
+              console.log(`Uploaded: ${f}`);
+              res();
+            });
+          });
+        }
+        sftp.end();
+
+        console.log('Installing mysql2, building, and restarting PM2...');
+        const res = await execPromise(
+          sshTarget,
+          'cd /home/hnf/get-BPN && npm install mysql2 --legacy-peer-deps && rm -rf .next && npm run build && pm2 restart get-bpn-api --update-env'
+        );
+        sshTarget.end();
+        sshTarget.destroy();
+        resolve(res);
+      } catch (err) {
+        sshTarget.end();
+        sshTarget.destroy();
+        reject(err);
+      }
     });
     sshTarget.on('error', reject);
     sshTarget.connect(getConnectConfig());
